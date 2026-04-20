@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>No more 'But it worked for me!' - Wouter Bauchart @ Xebia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,600;0,700;0,800;0,900;1,300;1,400&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="presentation.css">
+</head>
+<body>
+
+<div id="progress-bar" style="width:0%"></div>
+<div id="app">
+  <div id="slides-container"></div>
+</div>
+
+<div id="presenter-view">
+  <div id="pv-header">
+    <div id="pv-timer">00:00</div>
+    <div id="pv-section-time">
+      <div id="pv-section-name" style="font-weight:600;color:var(--x-p4);font-size:14px;margin-bottom:2px;"></div>
+      <div id="pv-section-elapsed"></div>
+    </div>
+    <div class="spacer"></div>
+    <div id="pv-slide-info"></div>
+    <button id="pv-fullscreen-btn" onclick="toggleFullscreen()" title="Toggle fullscreen (F, or Ctrl+Cmd+F on macOS)" style="display:none">⛶ Fullscreen</button>
+    <button id="pv-close-btn" onclick="closePresenter()">✕ Close Presenter</button>
+  </div>
+  <div id="pv-body">
+    <div id="pv-left">
+      <div id="pv-current-label">Current Slide</div>
+      <div id="pv-slide-preview">
+        <div id="pv-slide-frame"></div>
+      </div>
+      <div id="pv-next-wrap">
+        <div id="pv-next-label">Up Next</div>
+        <div id="pv-next-title">—</div>
+      </div>
+    </div>
+    <div id="pv-right">
+      <div id="pv-notes-label">Speaker Notes</div>
+      <div id="pv-notes"></div>
+      <div id="pv-estimated"></div>
+      <div id="pv-section-bar">
+        <div class="section-bar-label" id="pv-section-bar-label"></div>
+        <div class="section-bar-track">
+          <div class="section-bar-fill" id="pv-section-bar-fill" style="width:0%"></div>
+        </div>
+        <div class="section-bar-text" id="pv-section-bar-text"></div>
+      </div>
+    </div>
+  </div>
+  <div id="pv-nav">
+    <button class="pv-nav-btn" onclick="navigate(-1)">← Previous</button>
+    <div id="pv-nav-counter"></div>
+    <button class="pv-nav-btn" onclick="navigate(1)">Next →</button>
+    <div id="pv-key-hints" aria-label="Presenter navigation shortcuts">
+      <span><kbd>←</kbd>/<kbd>PgUp</kbd>/<kbd>Fn</kbd>+<kbd>↑</kbd>/<kbd>P</kbd> Previous</span>
+      <span><kbd>→</kbd>/<kbd>PgDn</kbd>/<kbd>Fn</kbd>+<kbd>↓</kbd>/<kbd>Enter</kbd>/<kbd>Space</kbd>/<kbd>N</kbd> Next</span>
+    </div>
+  </div>
+</div>
+
+<div id="nav-bar">
+  <button class="nav-btn" onclick="navigate(-1)">←</button>
+  <span id="slide-counter">1 / 1</span>
+  <button class="nav-btn" onclick="navigate(1)">→</button>
+  <span id="section-label"></span>
+  <button class="nav-btn" onclick="openPresenter()">👁 Presenter</button>
+  <button class="nav-btn" onclick="toggleFullscreen()">⛶</button>
+</div>
+
+<div id="key-hint">
+  <kbd>←</kbd> <kbd>→</kbd> Navigate &nbsp;
+  <kbd>Space</kbd> Next<br>
+  <kbd>V</kbd> Presenter window &nbsp;
+  <kbd>F</kbd> Fullscreen<br>
+  <kbd>Home</kbd> (Mac: <kbd>Fn</kbd>+<kbd>←</kbd>) First slide &nbsp;
+  <kbd>End</kbd> (Mac: <kbd>Fn</kbd>+<kbd>→</kbd>) Last slide<br>
+  <kbd>Enter</kbd>/<kbd>PgDn</kbd> (Mac: <kbd>Fn</kbd>+<kbd>↓</kbd>)/<kbd>N</kbd> Next &nbsp;
+  <kbd>Backspace</kbd>/<kbd>PgUp</kbd> (Mac: <kbd>Fn</kbd>+<kbd>↑</kbd>)/<kbd>P</kbd> Previous
+</div>
+
+<script>
+// ===================================================================
+// SLIDE DATA
+// ===================================================================
+
+const SECTIONS = {
+  intro:      { name: 'Introduction',        estimatedMin: 15, color: '#933793' },
+  containers: { name: 'Containers',           estimatedMin: 40, color: '#611562' },
+  compose:    { name: 'Docker Compose',        estimatedMin: 40, color: '#7B1B7B' },
+  aspire:     { name: '.NET Aspire',           estimatedMin: 40, color: '#933793' },
+  ai:         { name: 'AI Capabilities',       estimatedMin: 30, color: '#E42FD2' },
+  closing:    { name: 'Closing',               estimatedMin: 5,  color: '#B75EB7' },
+};
+
+let slides = [];
+
+const SLIDE_FILES = [
+  'slides/01-intro.js',
+  'slides/02-containers.js',
+  'slides/03-compose.js',
+  'slides/04-aspire.js',
+  'slides/05-ai.js',
+  'slides/06-closing.js',
+];
+
+function loadAllSlides() {
+  return new Promise((resolve) => {
+    const all = [];
+    let idx = 0;
+
+    function loadNext() {
+      if (idx >= SLIDE_FILES.length) { resolve(all); return; }
+      const file = SLIDE_FILES[idx++];
+      const script = document.createElement('script');
+      window.__pSlidesHandler = (data) => {
+        all.push(...data);
+        script.remove();
+        loadNext();
+      };
+      script.onerror = () => {
+        console.error('Failed to load slide file:', file);
+        script.remove();
+        loadNext();
+      };
+      script.src = file;
+      document.head.appendChild(script);
+    }
+
+    loadNext();
+  });
+}
+
+// ===================================================================
+// RENDERING
+// ===================================================================
+
+function renderContent(item) {
+  if (item.type === 'bullets') {
+    return `<div class="bullets">${item.items.map(b => `
+      <div class="bullet-item">
+        <div class="bullet-main"><span class="bullet-dot"></span><span>${b.text}</span></div>
+        ${b.sub ? `<div class="bullet-subs">${b.sub.map(s => `<div class="bullet-sub">${s}</div>`).join('')}</div>` : ''}
+      </div>`).join('')}</div>`;
+  }
+  if (item.type === 'comparison') {
+    const col = c => `<div class="cmp-col">
+      <div class="cmp-col-title">${c.title}</div>
+      ${c.items.map(i => `<div class="cmp-item"><span class="cmp-bullet">▸</span><span>${i}</span></div>`).join('')}
+    </div>`;
+    return `<div class="comparison">${col(item.left)}${col(item.right)}</div>`;
+  }
+  if (item.type === 'grid') {
+    const cls = item.columns === 3 ? 'grid-3' : (item.columns === 2 ? 'grid-2' : 'grid-4');
+    return `<div class="${cls}">${item.items.map(c => `
+      <div class="grid-card">
+        <div class="grid-emoji">${c.emoji}</div>
+        <div class="grid-card-title">${c.title}</div>
+        <div class="grid-card-desc">${c.desc}</div>
+      </div>`).join('')}</div>`;
+  }
+  if (item.type === 'code') {
+    const codeStyle = item.style ? ` style="${item.style}"` : '';
+    return `<pre class="code-block"${codeStyle}>${escapeHtml(item.code)}</pre>`;
+  }
+  if (item.type === 'steps') {
+    return `<div class="steps">${item.items.map(s => `
+      <div class="step-item">
+        <div class="step-num">${s.num}</div>
+        <div class="step-content">
+          <div class="step-title">${s.title}</div>
+          <div class="step-desc">${s.desc}</div>
+        </div>
+      </div>`).join('')}</div>`;
+  }
+  if (item.type === 'about') {
+    const ghSvg = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>`;
+    const iconHtml = (icon) => icon === 'github' ? ghSvg : `<span>${icon}</span>`;
+    const leftPhoto  = item.photos[0] ? `<div class="about-photo"><img src="${item.photos[0].src}" alt="${item.photos[0].alt || ''}"></div>` : '';
+    const rightPhoto = item.photos[1] ? `<div class="about-photo"><img src="${item.photos[1].src}" alt="${item.photos[1].alt || ''}"></div>` : '';
+    return `<div class="about-layout">
+      ${leftPhoto}
+      <div class="about-info">${item.rows.map(r => `
+        <div class="about-row">
+          <div class="about-icon">${iconHtml(r.icon)}</div>
+          <div>
+            <div class="about-row-title">${r.title}</div>
+            <div class="about-row-desc">${r.desc}</div>
+          </div>
+        </div>`).join('')}
+      </div>
+      ${rightPhoto}
+    </div>`;
+  }
+  if (item.type === 'photos') {
+    return `<div class="photos-row">${item.items.map(p =>
+      `<div class="photo-slot${p.fit === 'contain' ? ' photo-slot--clean' : ''}">${p.src
+        ? `<img src="${p.src}" alt="${p.alt || ''}" style="object-fit:${p.fit || 'cover'}">`
+        : `<div class="photo-empty"><span>📷</span><span>${p.label || 'Add photo'}</span></div>`
+      }</div>`
+    ).join('')}</div>`;
+  }
+  if (item.type === 'big-text') {
+    return `<div class="big-text-block">
+      <div class="big-text-main" style="${item.fontSize ? 'font-size:'+item.fontSize : ''}">${item.text}</div>
+      ${item.sub ? `<div class="big-text-sub">${item.sub}</div>` : ''}
+    </div>`;
+  }
+  if (item.type === 'highlight') {
+    const hlStyle = item.style ? ` style="${item.style}"` : '';
+    return `<div class="highlight-block"${hlStyle}>
+      ${item.text}
+      ${item.sub ? `<div class="highlight-sub">${item.sub}</div>` : ''}
+    </div>`;
+  }
+  if (item.type === 'split') {
+    const leftStyle = item.leftFlex ? `style="flex:${item.leftFlex}"` : '';
+    const rightStyle = item.rightStyle ? `style="${item.rightStyle}"` : '';
+    const alignItems = item.alignItems || 'flex-start';
+    return `<div class="split-layout" style="align-items:${alignItems}">
+      <div class="split-left" ${leftStyle}>${item.left.map(renderContent).join('')}</div>
+      <div class="split-right" ${rightStyle}>${item.right.map(renderContent).join('')}</div>
+    </div>`;
+  }
+  if (item.type === 'layer-diagram') {
+    const cLayers = item.layers.filter(l => l.group === 'container');
+    const hLayers = item.layers.filter(l => l.group !== 'container');
+    const renderLayer = (l, cls) =>
+      `<div class="ld-layer ${cls}"><span class="ld-layer-label">${l.label}</span>${l.sub ? `<span class="ld-layer-sub">${l.sub}</span>` : ''}</div>`;
+    return `<div class="layer-diagram">
+      <div class="ld-container-box">
+        <div class="ld-container-badge">Container</div>
+        ${cLayers.map(l => renderLayer(l, 'ld-container')).join('')}
+      </div>
+      <div class="ld-host-layers">${hLayers.map(l => renderLayer(l, 'ld-host')).join('')}</div>
+    </div>`;
+  }
+  return '';
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function buildFooter(slide, index) {
+  return `<div class="slide-footer">
+    <span>No more 'But it worked for me!' - Wouter Bauchart</span>
+    <span class="footer-num">${index + 1} / ${slides.length}</span>
+  </div>`;
+}
+
+function buildSlideHTML(slide, index) {
+  const sec = SECTIONS[slide.section];
+
+  if (slide.type === 'cover') {
+    return `<div class="slide slide-cover" data-index="${index}" data-section="${slide.section}">
+      <img src="assets/Xebia-White.png" class="cover-logo" alt="Xebia">
+      <div class="cover-accent"></div>
+      <div class="cover-wrap">
+        <div class="cover-eyebrow">${slide.location} · ${slide.date}</div>
+        <div class="cover-title">${slide.title}</div>
+        <div class="cover-subtitle">${slide.subtitle}</div>
+        <div class="cover-meta">
+          <span><strong>${slide.speaker}</strong></span>
+          <span>${slide.role}</span>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (slide.type === 'section') {
+    return `<div class="slide slide-section" data-index="${index}" data-section="${slide.section}">
+      <div class="section-wrap">
+        <div class="section-bg-num">${slide.sectionNumber}</div>
+        <div class="section-num">Section ${slide.sectionNumber}</div>
+        <div class="section-title">${slide.title}</div>
+        <div class="section-subtitle">${slide.subtitle}</div>
+      </div>
+    </div>`;
+  }
+
+  if (slide.type === 'closing') {
+    return `<div class="slide slide-closing" data-index="${index}" data-section="${slide.section}">
+      <div class="closing-wrap">
+        <img src="assets/Xebia-White.png" class="closing-logo" alt="Xebia">
+        <div class="closing-title">${slide.title}</div>
+        <div class="closing-subtitle">${slide.subtitle}</div>
+        <div style="margin-top:24px;width:100%">${(slide.content||[]).map(renderContent).join('')}</div>
+      </div>
+    </div>`;
+  }
+
+  const bodyClass = slide.type === 'demo' ? 'slide-demo' : slide.type === 'funny' ? 'slide-funny' : '';
+  const sectionTag = `<span class="section-tag">${sec.name}</span>`;
+
+  let demoSection = '';
+  if (slide.type === 'demo' && slide.demoSteps) {
+    demoSection = `<div class="demo-steps">${slide.demoSteps.map((s,i) => `
+      <div class="demo-step">
+        <div class="demo-step-num">${String(i+1).padStart(2,'0')}</div>
+        <div class="demo-step-text">${s}</div>
+      </div>`).join('')}</div>`;
+  }
+
+  return `<div class="slide ${bodyClass}" data-index="${index}" data-section="${slide.section}">
+    <div class="slide-header">${sectionTag}</div>
+    ${slide.type === 'demo' ? `<div class="demo-badge">🔴 Live Demo</div>` : ''}
+    <div class="slide-title">${slide.title}</div>
+    ${slide.subtitle ? `<div class="slide-subtitle">${slide.subtitle}</div>` : ''}
+    <div class="slide-body">
+      ${(slide.content||[]).map(renderContent).join('')}
+      ${demoSection}
+    </div>
+    ${buildFooter(slide, index)}
+  </div>`;
+}
+
+// Slides are loaded dynamically - see loadAllSlides() and init() below
+
+// ===================================================================
+// NAVIGATION STATE
+// ===================================================================
+
+let currentIndex = 0;
+let presenterOpen = false;
+let timerStart = null;
+let timerInterval = null;
+let sectionStarts = {};  // section -> { startIndex, startTime }
+
+// ===================================================================
+// CROSS-WINDOW SYNC
+// ===================================================================
+
+const syncChannel = (() => {
+  try { return new BroadcastChannel('presentation_sync'); } catch(e) {
+    console.warn('BroadcastChannel unavailable - cross-window sync disabled:', e);
+    return null;
+  }
+})();
+
+// Detect whether this tab was opened as the dedicated presenter window
+const isPresenterWindow = new URLSearchParams(location.search).has('presenter');
+
+if (syncChannel) {
+  syncChannel.onmessage = (e) => {
+    if (e.data.type === 'GOTO') {
+      // Slide change from the other window - sync without re-broadcasting
+      goTo(e.data.index, false);
+    } else if (e.data.type === 'REQUEST_STATE' && !isPresenterWindow) {
+      // Presenter window is asking for the current slide
+      syncChannel.postMessage({ type: 'GOTO', index: currentIndex });
+    }
+  };
+}
+
+function getSlideEls() {
+  return document.querySelectorAll('.slide');
+}
+
+function goTo(index, broadcast = true) {
+  const els = getSlideEls();
+  if (index < 0 || index >= els.length) return;
+
+  // Track section start times
+  const newSection = slides[index].section;
+  const oldSection = slides[currentIndex].section;
+  if (newSection !== oldSection && !sectionStarts[newSection]) {
+    sectionStarts[newSection] = { startTime: Date.now(), startIndex: index };
+  }
+
+  els[currentIndex].classList.remove('active');
+  currentIndex = index;
+  els[currentIndex].classList.add('active');
+
+  // Start timer on first navigation
+  if (!timerStart && index > 0) {
+    timerStart = Date.now();
+    timerInterval = setInterval(updateTimerDisplay, 1000);
+    sectionStarts[slides[0].section] = { startTime: timerStart, startIndex: 0 };
+  }
+
+  updateUI();
+  updatePresenterView();
+
+  // Broadcast navigation to the other window
+  if (broadcast && syncChannel) {
+    syncChannel.postMessage({ type: 'GOTO', index });
+  }
+}
+
+function navigate(dir) {
+  goTo(currentIndex + dir);
+}
+
+function updateUI() {
+  const total = slides.length;
+  const current = currentIndex + 1;
+  document.getElementById('slide-counter').textContent = `${current} / ${total}`;
+  document.getElementById('section-label').textContent = SECTIONS[slides[currentIndex].section].name;
+
+  // Progress bar
+  const pct = ((currentIndex) / (total - 1)) * 100;
+  document.getElementById('progress-bar').style.width = pct + '%';
+
+  // Show nav bar briefly
+  const nb = document.getElementById('nav-bar');
+  nb.classList.add('visible');
+  clearTimeout(nb._hideTimeout);
+  nb._hideTimeout = setTimeout(() => nb.classList.remove('visible'), 3000);
+}
+
+// ===================================================================
+// TIMER
+// ===================================================================
+
+function formatTime(ms) {
+  const totalSec = Math.floor(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+function updateTimerDisplay() {
+  if (!timerStart) return;
+  const elapsed = Date.now() - timerStart;
+  const el = document.getElementById('pv-timer');
+  if (!el) return;
+  el.textContent = formatTime(elapsed);
+
+  const totalMin = elapsed / 60000;
+  const totalEstimated = 170; // total session minutes
+  el.className = '';
+  if (totalMin > totalEstimated + 10) el.classList.add('over');
+  else if (totalMin > totalEstimated) el.classList.add('warn');
+
+  updateSectionBar();
+}
+
+function updateSectionBar() {
+  const section = slides[currentIndex].section;
+  const secInfo = SECTIONS[section];
+  const secEl = document.getElementById('pv-section-bar-label');
+  const fillEl = document.getElementById('pv-section-bar-fill');
+  const textEl = document.getElementById('pv-section-bar-text');
+  if (!secEl) return;
+
+  secEl.textContent = secInfo.name + ' - ' + secInfo.estimatedMin + ' min estimated';
+
+  if (sectionStarts[section] && timerStart) {
+    const secElapsed = (Date.now() - sectionStarts[section].startTime) / 60000;
+    const pct = Math.min(100, (secElapsed / secInfo.estimatedMin) * 100);
+    fillEl.style.width = pct + '%';
+    const rem = secInfo.estimatedMin - secElapsed;
+    if (rem > 0) textEl.textContent = `${secElapsed.toFixed(1)} min elapsed · ${rem.toFixed(1)} min remaining`;
+    else textEl.textContent = `⚠️ ${Math.abs(rem).toFixed(1)} min over section budget`;
+    fillEl.style.background = rem < 0 ? '#ee5a24' : (rem < 5 ? '#ff9f43' : 'linear-gradient(90deg, #E42FD2, #933793)');
+  } else {
+    fillEl.style.width = '0%';
+    textEl.textContent = 'Not started';
+  }
+}
+
+// ===================================================================
+// PRESENTER VIEW
+// ===================================================================
+
+function openPresenter() {
+  if (isPresenterWindow) {
+    // Already running as the presenter window - just make sure the view is shown
+    presenterOpen = true;
+    document.getElementById('presenter-view').classList.add('open');
+    updatePresenterView();
+    scalePresenterSlide();
+    return;
+  }
+
+  // Open a new dedicated presenter window, passing the current slide via hash
+  const url = new URL(location.href);
+  url.search = '?presenter';
+  url.hash = 'slide-' + currentIndex;
+  const win = window.open(
+    url.toString(),
+    'presenter_view',
+    `width=${Math.min(1280, screen.availWidth)},height=${Math.min(800, screen.availHeight)},resizable=yes`
+  );
+  if (!win) {
+    // Popup blocked - fall back to the in-page overlay
+    presenterOpen = true;
+    document.getElementById('presenter-view').classList.add('open');
+    updatePresenterView();
+    scalePresenterSlide();
+  }
+}
+
+function closePresenter() {
+  if (isPresenterWindow) {
+    window.close();
+    return;
+  }
+  presenterOpen = false;
+  document.getElementById('presenter-view').classList.remove('open');
+}
+
+function togglePresenter() {
+  if (presenterOpen) closePresenter(); else openPresenter();
+}
+
+function updatePresenterView() {
+  if (!presenterOpen) return;
+
+  const slide = slides[currentIndex];
+  const next = slides[currentIndex + 1];
+  const sec = SECTIONS[slide.section];
+
+  // Notes
+  document.getElementById('pv-notes').textContent = slide.notes || '(No notes for this slide)';
+
+  // Slide info
+  document.getElementById('pv-slide-info').textContent =
+    `Slide ${currentIndex + 1} / ${slides.length}  ·  ${sec.name}`;
+
+  // Estimated time
+  document.getElementById('pv-estimated').innerHTML =
+    slide.estimatedMin > 0
+      ? `<strong>Estimated time on this slide:</strong> ~${slide.estimatedMin} min`
+      : `<span style="color:var(--x-grey)">Transition slide - keep it brief</span>`;
+
+  // Next slide
+  document.getElementById('pv-next-title').textContent = next
+    ? `${next.title.replace(/<[^>]+>/g, '')} (${SECTIONS[next.section].name})`
+    : '— End of presentation -';
+
+  // Section info
+  document.getElementById('pv-section-name').textContent = sec.name + ` (~${sec.estimatedMin} min)`;
+
+  // Presenter nav counter
+  document.getElementById('pv-nav-counter').textContent = `${currentIndex + 1} / ${slides.length}`;
+
+  // Mirror current slide into preview
+  scalePresenterSlide();
+  updateSectionBar();
+}
+
+function scalePresenterSlide() {
+  const preview = document.getElementById('pv-slide-preview');
+  const frame = document.getElementById('pv-slide-frame');
+  if (!preview || !frame) return;
+
+  // Clone current active slide for preview
+  const activeSlide = document.querySelector('.slide.active');
+  if (!activeSlide) return;
+
+  const clone = activeSlide.cloneNode(true);
+  clone.classList.remove('active');
+  clone.style.position = 'static';
+  clone.style.transition = 'none';
+  clone.style.opacity = '1';
+  clone.style.pointerEvents = 'none';
+  clone.style.width = '100%';
+  clone.style.height = '100%';
+
+  frame.innerHTML = '';
+  frame.appendChild(clone);
+
+  // Scale to fit preview
+  requestAnimationFrame(() => {
+    const pw = preview.offsetWidth;
+    const ph = preview.offsetHeight;
+    const sw = 1280, sh = 720; // logical slide size
+    const scale = Math.min(pw / sw, ph / sh);
+    frame.style.width = sw + 'px';
+    frame.style.height = sh + 'px';
+    frame.style.transform = `scale(${scale})`;
+    frame.style.transformOrigin = 'top left';
+    frame.style.position = 'absolute';
+    frame.style.top = ((ph - sh * scale) / 2) + 'px';
+    frame.style.left = ((pw - sw * scale) / 2) + 'px';
+
+    // Also fix font sizes in clone
+    clone.style.fontSize = '16px';
+  });
+}
+
+// ===================================================================
+// KEYBOARD & EVENTS
+// ===================================================================
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+  // Include PowerPoint navigation keys so common presenter remotes work.
+  const nextKeys = new Set([
+    'ArrowRight', 'ArrowDown', ' ', 'Spacebar', 'Space', 'Enter', 'PageDown', 'n', 'N',
+    'MediaTrackNext'
+  ]);
+  const prevKeys = new Set([
+    'ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P', 'MediaTrackPrevious'
+  ]);
+
+  if (nextKeys.has(e.key)) {
+    e.preventDefault();
+    navigate(1);
+    return;
+  }
+
+  if (prevKeys.has(e.key)) {
+    e.preventDefault();
+    navigate(-1);
+    return;
+  }
+
+  switch (e.key) {
+    case 'v':
+    case 'V':
+      togglePresenter();
+      break;
+    case 'f':
+    case 'F':
+      toggleFullscreen();
+      break;
+    case 'Home':
+      goTo(0);
+      break;
+    case 'End':
+      goTo(slides.length - 1);
+      break;
+    case 'Escape':
+      if (presenterOpen) closePresenter();
+      break;
+  }
+});
+
+// Click to advance (right half) or go back (left half)
+document.getElementById('app').addEventListener('click', e => {
+  if (e.target.closest('#nav-bar')) return;
+  const half = window.innerWidth / 2;
+  navigate(e.clientX > half ? 1 : -1);
+});
+
+// Touch swipe support
+let touchStartX = 0;
+document.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; }, { passive: true });
+document.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  if (Math.abs(dx) > 50) navigate(dx < 0 ? 1 : -1);
+}, { passive: true });
+
+// Resize: re-scale presenter slide
+window.addEventListener('resize', () => { if (presenterOpen) scalePresenterSlide(); });
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.();
+  } else {
+    document.exitFullscreen?.();
+  }
+}
+
+// Show nav bar on mouse move
+document.addEventListener('mousemove', () => {
+  const nb = document.getElementById('nav-bar');
+  nb.classList.add('visible');
+  clearTimeout(nb._hideTimeout);
+  nb._hideTimeout = setTimeout(() => nb.classList.remove('visible'), 2500);
+});
+
+// ===================================================================
+// INIT
+// ===================================================================
+
+async function init() {
+  slides = await loadAllSlides();
+
+  const container = document.getElementById('slides-container');
+  slides.forEach((slide, i) => {
+    container.insertAdjacentHTML('beforeend', buildSlideHTML(slide, i));
+  });
+
+  const allSlides = getSlideEls();
+
+  if (isPresenterWindow) {
+    // ── PRESENTER WINDOW ──────────────────────────────────────────────
+    // Mark body so CSS hides the slide stage and shows the presenter view
+    document.body.classList.add('presenter-window');
+    document.title = 'Presenter View - ' + document.title;
+
+    // Update button labels for window mode
+    document.getElementById('pv-close-btn').textContent = '✕ Close Window';
+    document.getElementById('pv-fullscreen-btn').style.display = '';
+
+    // Start at the slide encoded in the URL hash (e.g. #slide-5)
+    const hashMatch = location.hash.match(/slide-(\d+)/);
+    const startSlide = hashMatch
+      ? Math.min(parseInt(hashMatch[1], 10), slides.length - 1)
+      : 0;
+
+    if (allSlides.length > 0) allSlides[startSlide].classList.add('active');
+    currentIndex = startSlide;
+    presenterOpen = true;
+
+    // Ask the presentation window for its current slide (covers late opens)
+    if (syncChannel) syncChannel.postMessage({ type: 'REQUEST_STATE' });
+
+    updateUI();
+    updatePresenterView();
+  } else {
+    // ── PRESENTATION WINDOW ───────────────────────────────────────────
+    if (allSlides.length > 0) allSlides[0].classList.add('active');
+    updateUI();
+  }
+}
+
+init().catch(err => console.error('Failed to initialize presentation:', err));
+</script>
+</body>
+</html>
