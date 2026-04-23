@@ -1,0 +1,28 @@
+@AspireDemo.MailApi_HostAddress = http://localhost:5110
+
+GET {{AspireDemo.MailApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+POST {{AspireDemo.MailApi_HostAddress}}/send-email
+Content-Type: application/json
+
+{
+    "to": "recipient@example.com",
+    "from": "sender@example.com",
+    "subject": "Test Email",
+    "body": "This is a test email."
+}
+
+###
+
+POST {{AspireDemo.MailApi_HostAddress}}/send-email
+Content-Type: application/json
+
+{
+    "to": "recipient@example.com",
+    "from": "sender@example.com",
+    "subject": "Test Email 2",
+    "body": "I fogot to send proect. Sorry, drunk."
+}

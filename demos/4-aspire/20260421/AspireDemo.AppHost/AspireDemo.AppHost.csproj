@@ -1,0 +1,22 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.2.2">
+
+  <ItemGroup>
+    <ProjectReference Include="..\AspireDemo.MailApi\AspireDemo.MailApi.csproj" />
+    <ProjectReference Include="..\AspireDemo.MailWorker\AspireDemo.MailWorker.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.RabbitMQ" Version="13.2.2" />
+    <PackageReference Include="CommunityToolkit.Aspire.Hosting.MailPit" Version="13.2.1-beta.532" />
+    <PackageReference Include="CommunityToolkit.Aspire.Hosting.Ollama" Version="13.2.1-beta.532" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>33418f25-e28d-4417-a80d-52e26f6c1da7</UserSecretsId>
+  </PropertyGroup>
+
+</Project>

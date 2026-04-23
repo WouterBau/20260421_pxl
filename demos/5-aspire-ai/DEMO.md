@@ -1,7 +1,7 @@
 Continue working in the already existing demo folder
 Working with AI models locally uses a lot of RAM memory (That's why it is so expensive these days!)
 ![image](podman-ollama-memory.png)
-Be sure to configure sufficient memory for your podman machine.
+Be sure to configure sufficient memory for your podman machine. Look up the requirements for the model you are about to use and give it some extra headroom to be sure it can run smoothly.
 
 # Add Ollama hosting integration to the AppHost project
 ```sh

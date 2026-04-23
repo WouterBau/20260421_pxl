@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="AspireDemo.AppHost/AspireDemo.AppHost.csproj" />
+  <Project Path="AspireDemo.MailApi/AspireDemo.MailApi.csproj" />
+  <Project Path="AspireDemo.MailWorker/AspireDemo.MailWorker.csproj" />
+  <Project Path="AspireDemo.Models/AspireDemo.Models.csproj" />
+  <Project Path="AspireDemo.ServiceDefaults/AspireDemo.ServiceDefaults.csproj" />
+</Solution>
